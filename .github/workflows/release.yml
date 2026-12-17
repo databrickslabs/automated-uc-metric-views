@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Check the tag matches the version
+        run: |
+          version=$(python -c "import sys; sys.path.insert(0, 'app'); from src.version import __version__; print(__version__)")
+          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match version ${version}"; exit 1; }
+      - name: Run tests
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest -q -p no:cacheprovider tests/unit
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+      - name: Build the frontend
+        working-directory: app/frontend
+        run: npm ci && npm run build
+      - name: Package the bundle
+        run: |
+          name="automated-uc-metric-views-${GITHUB_REF_NAME}"
+          git archive --format=tar --prefix="${name}/" HEAD > "${name}.tar"
+          tar --append --file="${name}.tar" --transform "s,^,${name}/," app/frontend/dist
+          gzip "${name}.tar"
+          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${GITHUB_REF_NAME}" --verify-tag --generate-notes
+          "automated-uc-metric-views-${GITHUB_REF_NAME}.tar.gz"
+          "automated-uc-metric-views-${GITHUB_REF_NAME}.tar.gz.sha256"

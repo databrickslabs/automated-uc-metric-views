@@ -1,0 +1,170 @@
+# Databricks Asset Bundle for Automated UC Metric Views.
+#
+# Deploys the Databricks App, its two jobs (discovery and adoption), the output and staging
+# schemas, and the Lakebase project and database that hold app state. The resource definitions
+# live in resources/*.yml.
+#
+# Typical use (see docs/INSTALL.md for the full sequence):
+#   (cd app/frontend && npm ci && npm run build)      # the app ships the built frontend
+#   databricks bundle validate -t dev
+#   databricks bundle deploy -t dev --var warehouse_id=<warehouse-id>
+#   databricks bundle run automated_uc_metric_views      # starts the app deployment
+#
+# Grants that bundles cannot express (system tables, the databricks_pii_access membership of the
+# job identity) are applied by scripts/grant_identities.py. See docs/INSTALL.md.
+
+bundle:
+  name: automated_uc_metric_views
+
+include:
+  - resources/*.yml
+
+# The shared src package lives in app/src, so the app (source app/) and the notebooks (app/notebooks,
+# APP_ROOT = app/) import the same code. Built frontend assets are gitignored, so they are added back
+# explicitly. Test, documentation and helper folders are not needed in the workspace.
+sync:
+  include:
+    - app/frontend/dist
+  exclude:
+    - tests
+    - docs
+    - scripts
+
+variables:
+  app_name:
+    description: Name of the Databricks App.
+    default: automated-uc-metric-views
+
+  app_user_group:
+    description: >-
+      Group whose members can open the app (CAN_USE). Admins are workspace admins and identities with
+      CAN_MANAGE on the app. The default lets every workspace user in; set a narrower group to limit it.
+    default: users
+
+  catalog:
+    description: >-
+      Catalog that holds the output schema (generated metric views) and the staging schema
+      (discovery intermediate tables). The app writes metric views only into this catalog.
+    default: main
+
+  output_schema:
+    description: Schema that receives the generated metric views and their materializations.
+    default: metric_views
+
+  staging_schema:
+    description: Schema for discovery intermediate Delta tables. Written only by the discovery job.
+    default: automated_uc_metric_views_staging
+
+  warehouse_id:
+    description: >-
+      ID of the SQL warehouse the app and its validation queries use (DBR 17.3+ or serverless).
+      Callers need CAN_USE on it. Required for every target (no default): pass --var warehouse_id=<id>.
+      An empty value passes bundle validate, so scripts/check_deploy_inputs.py refuses it before deploy.
+
+  lakebase_project_id:
+    description: Lakebase Autoscaling project that stores app state.
+    default: automated-uc-metric-views
+
+  lakebase_branch_id:
+    description: Branch of the Lakebase project that the app uses.
+    default: production
+
+  lakebase_database_id:
+    description: Resource ID of the Lakebase database (letters, digits and hyphens).
+    default: automated-uc-metric-views
+
+  lakebase_database_name:
+    description: Name of the PostgreSQL database inside the Lakebase branch.
+    default: automated_uc_metric_views
+
+  llm_serving_endpoint:
+    description: >-
+      Model Serving endpoint the app queries as the LLM fallback, declared as a resource with CAN_QUERY.
+      The app uses it when the Unity Gateway call fails with HTTP 400, 401, 403 or 404, and for all
+      requests when LLM_PRIMARY_MODE is serving. Set it to a chat-capable endpoint that exists in the
+      workspace. The discovery job does not call the model.
+    default: databricks-claude-opus-5-5
+
+  lakebase_database_owner:
+    description: >-
+      Lakebase role ID (a lowercase slug, never an application ID or an email) that owns the database.
+      Dev: the owner role of the deployer, which Lakebase creates with the project (the email with "@"
+      and "." replaced by "-", for example <your-user-name>; list them with databricks postgres
+      list-roles). Not used by the prod target, whose database is owned by the job role the bundle creates.
+    default: ""
+
+  run_as_service_principal_id:
+    description: >-
+      Application ID (a UUID) of the service principal that runs both jobs. Required for the prod target
+      (no default). The dev target sets it to "" because the jobs run as the deployer there. An empty
+      value passes bundle validate, so scripts/check_deploy_inputs.py refuses it before a prod deploy.
+
+  run_as_lakebase_role_id:
+    description: >-
+      Lakebase role ID (a slug such as aumv-job, matching ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$) of the
+      run-as service principal. The prod target creates the role and makes it the database owner. It is
+      not the application ID, which goes in run_as_service_principal_id.
+    default: aumv-job
+
+targets:
+  dev:
+    mode: development
+    default: true
+    # Development mode prefixes the job and schema names: "[dev <user>] <name>" for jobs and
+    # "dev_<user>_<schema>" for schemas. Settings must use the deployed schema names (docs/INSTALL.md).
+    # Dev takes the Lakebase owner role ID of the deployer (see docs/INSTALL.md step 4). The
+    # role is created with the Lakebase project, so it is set after the first deploy. Dev runs the
+    # jobs as the deployer, so no run-as service principal is set.
+    variables:
+      run_as_service_principal_id: ""
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    resources:
+      # The Lakebase role of the run-as service principal: a slug role ID, with the application ID as the
+      # Postgres role. It owns the database, and the app grants it access to the app's tables on start.
+      # The references order the deploy: project, then role, then database.
+      postgres_roles:
+        job_role:
+          parent: ${resources.postgres_projects.lakebase_state.id}/branches/${var.lakebase_branch_id}
+          role_id: ${var.run_as_lakebase_role_id}
+          postgres_role: ${var.run_as_service_principal_id}
+          identity_type: SERVICE_PRINCIPAL
+          auth_method: LAKEBASE_OAUTH_V1
+      postgres_databases:
+        automated_uc_metric_views_state:
+          role: ${resources.postgres_roles.job_role.id}
+      # Both jobs run as a dedicated service principal. The app keeps its own identity, because
+      # apps do not accept a run_as identity that differs from their owner.
+      jobs:
+        automated_uc_metric_views_discovery:
+          run_as:
+            service_principal_name: ${var.run_as_service_principal_id}
+        automated_uc_metric_views_adoption:
+          run_as:
+            service_principal_name: ${var.run_as_service_principal_id}
+      # The run-as principal reads and runs EXPLAIN on the metric views (USE SCHEMA and SELECT cover
+      # DESCRIBE and EXPLAIN) and writes the staging schema. The app keeps its own grants. Dev needs none:
+      # the deployer owns the schemas the bundle created there.
+      schemas:
+        metric_views:
+          grants:
+            - principal: ${resources.apps.automated_uc_metric_views.service_principal_client_id}
+              privileges:
+                - USE_SCHEMA
+                - CREATE_TABLE
+                - CREATE_MATERIALIZED_VIEW
+            - principal: ${var.run_as_service_principal_id}
+              privileges:
+                - USE_SCHEMA
+                - SELECT
+        staging:
+          grants:
+            - principal: ${var.run_as_service_principal_id}
+              privileges:
+                - USE_SCHEMA
+                - CREATE_TABLE
+                - SELECT
+                - MODIFY

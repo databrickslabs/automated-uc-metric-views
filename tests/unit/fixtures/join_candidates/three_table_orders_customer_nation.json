@@ -1,0 +1,22 @@
+{
+  "description": "Sanitized stored metric_view_candidates payload (catalog renamed to demo_catalog.tpch).",
+  "group_id": "995ede2d8d7e5cda",
+  "source_tables": [
+    "demo_catalog.tpch.customer",
+    "demo_catalog.tpch.nation",
+    "demo_catalog.tpch.orders"
+  ],
+  "join_features": [
+    "J:join(INNER,demo_catalog.tpch.customer,ON:c_custkey,o_custkey)",
+    "J:join(INNER,demo_catalog.tpch.nation,ON:c_nationkey,n_nationkey)"
+  ],
+  "dimensions": [
+    "o_orderpriority",
+    "o_orderstatus"
+  ],
+  "measures": [
+    "AVG,o_totalprice",
+    "COUNT,*"
+  ],
+  "example_sql": "SELECT o.o_orderpriority, o.o_orderstatus, COUNT(*) AS order_count, AVG(o.o_totalprice) AS avg_total FROM demo_catalog.tpch.orders o JOIN demo_catalog.tpch.customer c ON o.o_custkey = c.c_custkey JOIN demo_catalog.tpch.nation n ON c.c_nationkey = n.n_nationkey WHERE o.o_orderpriority = '2-HIGH' AND o.o_orderstatus = 'F' AND o.o_totalprice > 945 AND o.o_orderkey > 135 GROUP BY o.o_orderpriority, o.o_orderstatus ORDER BY 1, 2 LIMIT 500"
+}

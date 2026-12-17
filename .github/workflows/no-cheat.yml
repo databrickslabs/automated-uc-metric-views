@@ -1,0 +1,28 @@
+name: no-cheat
+
+# A pull request may not add a lint, type or coverage suppression: fix the code instead. A suppression that is
+# really needed goes in through a maintainer's review of this check's failure.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-new-suppressions:
+    name: No new suppressions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Refuse added noqa, type ignore and no-cover comments
+        run: |
+          added=$(git diff -U0 "origin/${GITHUB_BASE_REF}...HEAD" -- '*.py' \
+            | grep -E '^\+[^+].*(# *noqa|# *type: *ignore|pragma: *no cover|# *no cov)' || true)
+          if [ -n "$added" ]; then
+            echo "$added"
+            echo "::error::This pull request adds a lint, type or coverage suppression."
+            exit 1
+          fi

@@ -1,0 +1,85 @@
+# Discovery and adoption jobs. Both run serverless notebook tasks from the repository. The app
+# (resources/app.yml) calls jobs.run_now for both, and jobs.reset or jobs.update for compute
+# selection and schedules. The discovery job is the Default discovery pipeline and the template of the
+# pipeline jobs the app creates (app/src/pipeline_jobs.py).
+#
+# Why the app service principal gets CAN_MANAGE on both jobs: Run now sets compute (jobs.reset), and the
+# Pipelines and Settings pages set schedules (jobs.update). run_now and get_run alone would need only
+# CAN_MANAGE_RUN. Bundle deploy resets the job definitions to this file; on start, the app re-applies the
+# Default pipeline's schedule to the discovery job.
+resources:
+  jobs:
+    automated_uc_metric_views_discovery:
+      name: Automated UC Metric Views - discovery
+      description: Mines system.query.history for repeated query shapes and stages metric view candidates.
+      # The deployment tag, the same one the app puts on the pipeline jobs and the Lakebase project carries:
+      # system.billing.usage.custom_tags groups the deployment's spend by it.
+      tags:
+        aumv_app: ${var.app_name}/${var.lakebase_database_name}
+      max_concurrent_runs: 1
+      # A run started while another one runs waits in the queue instead of being skipped.
+      queue:
+        enabled: true
+      tasks:
+        - task_key: discovery_notebook
+          notebook_task:
+            notebook_path: ../app/notebooks/run_discovery.py
+            source: WORKSPACE
+            base_parameters:
+              output_catalog: ${var.catalog}
+              output_schema: ${var.output_schema}
+              staging_catalog: ${var.catalog}
+              # This job's own id, for excluding its statements by query_source.job_info.job_id ({{job.id}} is a
+              # dynamic value, not a bundle reference, so it adds no edge to the graph).
+              self_job_id: "{{job.id}}"
+              # This run's id, recorded when the schedule starts the job (the app records the runs it starts).
+              job_run_id: "{{job.run_id}}"
+              staging_schema: ${var.staging_schema}
+              lakebase_endpoint: projects/${var.lakebase_project_id}/branches/${var.lakebase_branch_id}/endpoints/primary
+              lakebase_database: ${var.lakebase_database_name}
+      # Paused by default. The Default pipeline's schedule on the app's Pipelines page replaces this block. A
+      # scheduled run registers itself and reads its pipeline's settings (app/notebooks/run_discovery.py).
+      schedule:
+        quartz_cron_expression: "0 0 3 * * ?"
+        timezone_id: UTC
+        pause_status: PAUSED
+      permissions:
+        - level: CAN_MANAGE
+          service_principal_name: ${resources.apps.automated_uc_metric_views.service_principal_client_id}
+
+    automated_uc_metric_views_adoption:
+      name: Automated UC Metric Views - adoption
+      description: Reads how consumers use each finalized metric view and updates usage states.
+      tags:
+        aumv_app: ${var.app_name}/${var.lakebase_database_name}
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tasks:
+        - task_key: adoption_notebook
+          notebook_task:
+            notebook_path: ../app/notebooks/refresh_mv_adoption.py
+            source: WORKSPACE
+            base_parameters:
+              lakebase_endpoint: projects/${var.lakebase_project_id}/branches/${var.lakebase_branch_id}/endpoints/primary
+              lakebase_database: ${var.lakebase_database_name}
+              window_days: "30"
+              triggered_by: schedule
+              # The notebook resolves the app's service principal from this name at run time and excludes it
+              # from consumer counts. A reference to the app's service_principal_client_id would make a cycle
+              # (the app already refers to this job's id), which bundle plan rejects.
+              app_name: ${var.app_name}
+              # Job ids of this job and of discovery. The notebook excludes the statements they issued by
+              # query_source.job_info.job_id. {{job.id}} is this job's own id (a dynamic value, not a bundle
+              # reference). The discovery reference is one-way (adoption -> discovery): discovery gets the
+              # adoption id from the app, so the graph stays acyclic.
+              self_job_id: "{{job.id}}"
+              discovery_job_id: ${resources.jobs.automated_uc_metric_views_discovery.id}
+      # Daily at 06:00 UTC. The app changes the schedule on the Settings page (adoption-schedule).
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: UTC
+        pause_status: UNPAUSED
+      permissions:
+        - level: CAN_MANAGE
+          service_principal_name: ${resources.apps.automated_uc_metric_views.service_principal_client_id}

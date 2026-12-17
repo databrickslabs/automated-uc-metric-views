@@ -1,0 +1,52 @@
+{
+  "demo_catalog.tpch.orders": [
+    "o_orderkey",
+    "o_custkey",
+    "o_orderstatus",
+    "o_totalprice",
+    "o_orderdate",
+    "o_orderpriority",
+    "o_clerk",
+    "o_shippriority",
+    "o_comment"
+  ],
+  "demo_catalog.tpch.lineitem": [
+    "l_orderkey",
+    "l_partkey",
+    "l_suppkey",
+    "l_linenumber",
+    "l_quantity",
+    "l_extendedprice",
+    "l_discount",
+    "l_tax",
+    "l_returnflag",
+    "l_linestatus",
+    "l_shipdate",
+    "l_commitdate",
+    "l_receiptdate",
+    "l_shipinstruct",
+    "l_shipmode",
+    "l_comment"
+  ],
+  "demo_catalog.tpch.customer": [
+    "c_custkey",
+    "c_name",
+    "c_address",
+    "c_nationkey",
+    "c_phone",
+    "c_acctbal",
+    "c_mktsegment",
+    "c_comment"
+  ],
+  "demo_catalog.tpch.nation": [
+    "n_nationkey",
+    "n_name",
+    "n_regionkey",
+    "n_comment"
+  ],
+  "demo_catalog.tpch.region": [
+    "r_regionkey",
+    "r_name",
+    "r_comment"
+  ]
+}

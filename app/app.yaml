@@ -1,0 +1,34 @@
+# Databricks Apps runtime configuration. The platform reads this file from the source directory.
+# Resource names in valueFrom must match the resources in resources/app.yml.
+command:
+  - python
+  - main.py
+env:
+  # AI Gateway (Unity Gateway) is the primary LLM route. LLM_GATEWAY_URL empty means "this
+  # workspace's Unity Gateway". The app falls back to the serving-endpoint resource when the
+  # gateway is unavailable.
+  - name: LLM_PRIMARY_MODE
+    value: gateway
+  - name: LLM_GATEWAY_URL
+    value: ""
+  - name: LLM_GATEWAY_MODEL
+    value: system.ai.claude-opus-5-5
+  # Optional X-Databricks-Workspace-Id header for AI Gateway. Empty = this workspace.
+  - name: LLM_GATEWAY_WORKSPACE_ID
+    value: ""
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: LLM_ENDPOINT
+    valueFrom: serving-endpoint
+  - name: LAKEBASE_ENDPOINT
+    valueFrom: postgres
+  - name: DISCOVERY_JOB_ID
+    valueFrom: job
+  - name: ADOPTION_JOB_ID
+    valueFrom: adoption-job
+  # Spark version for classic discovery compute (only used when an operator selects classic).
+  - name: DISCOVERY_CLASSIC_SPARK_VERSION
+    value: 17.3.x-scala2.13
+  # Discovery starts on serverless compute by default.
+  - name: DISCOVERY_FIRST_ON_DEMAND
+    value: "1"

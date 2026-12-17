@@ -1,0 +1,26 @@
+# Lakebase Autoscaling state store. The app creates its schema (automated_uc_metric_views) and
+# tables on first start, using its own service principal, and grants the job role access to them.
+#
+# The job identity's Postgres role is created by the prod target (databricks.yml), which also makes it
+# the database owner. Dev runs the jobs as the deployer, whose owner role owns the database.
+resources:
+  postgres_projects:
+    lakebase_state:
+      project_id: ${var.lakebase_project_id}
+      display_name: Automated UC Metric Views
+      # The deployment tag of the jobs (resources/jobs.yml), for billing by custom tag.
+      custom_tags:
+        - key: aumv_app
+          value: ${var.app_name}/${var.lakebase_database_name}
+      # A new project creates the "production" branch. Bind the resource on an existing project.
+      # Deleting the project deletes the app state (validations, usage history, settings).
+      lifecycle:
+        prevent_destroy: true
+
+  postgres_databases:
+    automated_uc_metric_views_state:
+      parent: projects/${var.lakebase_project_id}/branches/${var.lakebase_branch_id}
+      database_id: ${var.lakebase_database_id}
+      postgres_database: ${var.lakebase_database_name}
+      # The API takes the full role resource name, not the bare role ID.
+      role: projects/${var.lakebase_project_id}/branches/${var.lakebase_branch_id}/roles/${var.lakebase_database_owner}
