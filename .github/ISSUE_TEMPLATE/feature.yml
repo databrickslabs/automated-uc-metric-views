@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a change or a new capability.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do and why the current version does not cover it.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+  - type: textarea
+    id: example
+    attributes:
+      label: Example query shape
+      description: A simplified SQL shape that shows the case, with placeholder table and column names.
+      render: sql
